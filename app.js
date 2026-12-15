@@ -67,6 +67,8 @@ async function loadStatic(file) {
 // by end year, so ESPN season = SEASON + 1.
 const ESPN_CORE = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba";
 const ESPN_SEASON = SEASON + 1;
+// ESPN times are UTC; NBA game days are US Eastern.
+const gameDay = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 const espnIdOf = (ref) => (String(ref).match(/\/(\d+)(?:\?|$)/) || [])[1];
 async function espnJSON(url) {
   // ESPN returns internal $ref links as http://; upgrade to https so they are
@@ -105,13 +107,13 @@ async function espnTeamAbbrev() {
   return map;
 }
 async function espnGames(espnId, regStart, abbrev) {
-  const el = await espnJSON(`${ESPN_CORE}/seasons/${ESPN_SEASON}/athletes/${espnId}/eventlog`);
+  const el = await espnJSON(`${ESPN_CORE}/seasons/${ESPN_SEASON}/athletes/${espnId}/eventlog?limit=100`);
   const items = ((el.events && el.events.items) || []).filter((it) => it.played && it.statistics);
   if (!items.length) return [];
   const games = await espnPool(items, 6, async (it) => {
     try {
       const [statDoc, ev] = await Promise.all([espnJSON(it.statistics["$ref"]), espnJSON(it.event["$ref"])]);
-      const date = ev.date ? ev.date.slice(0, 10) : "";
+      const date = ev.date ? gameDay(ev.date) : "";
       if (regStart && date && date < regStart) return null;
       const comp = (ev.competitions && ev.competitions[0]) || {};
       const oppId = (comp.competitors || [])
@@ -211,22 +213,20 @@ function render(teams) {
 
   const head = `<tr>
       <th class="sticky-col">Player</th>
-      <th>Top 5</th><th>GP</th><th>GC</th>
+      <th>GP</th><th>GC</th>
       <th class="grp">PRA</th><th>PRA/G</th><th>PTS</th><th>REB</th><th>AST</th>
       ${STAT_COLS.map((c) => `<th>${c.label}</th>`).join("")}
     </tr>`;
 
   teamsEl.innerHTML = standings.map((s, ti) => {
     const rows = s.rookies.map((r, ri) => {
-      let badge, cls = "";
-      if (r.notFound) badge = '<span class="tag">not in league</span>';
-      else if (r.error) badge = '<span class="tag err">error</span>';
-      else if (r.counts) badge = '<span class="tag ok">✓ counts</span>';
-      else { badge = '<span class="tag drop">dropped</span>'; cls = "dropped"; }
+      let badge = "";
+      if (r.notFound) badge = ' <span class="tag">not in league</span>';
+      else if (r.error) badge = ' <span class="tag err">error</span>';
+      const cls = r.counts ? "" : "dropped";
       const clickable = r.gp > 0;
       return `<tr class="${cls} ${clickable ? "clickable" : ""}" ${clickable ? `data-team="${ti}" data-rk="${ri}"` : ""}>
-        <td class="sticky-col rk-name">${clickable ? "▸ " : ""}${r.display}</td>
-        <td>${badge}</td>
+        <td class="sticky-col rk-name">${clickable ? "▸ " : ""}${r.display}${badge}</td>
         <td>${r.gp}</td>
         <td>${r.gc}</td>
         <td class="grp num strong">${intc(r.pra)}</td>
