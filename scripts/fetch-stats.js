@@ -46,6 +46,8 @@ async function pool(items, n, fn) {
   return out;
 }
 
+// ESPN times are UTC; NBA game days are US Eastern.
+const gameDay = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 const idOf = (ref) => (ref.match(/\/(\d+)(?:\?|$)/) || [])[1];
 
 // Flatten an ESPN box-score statistics document into the fields we need.
@@ -128,7 +130,7 @@ async function fetchRookieLeaders(athleteRefs, regStart, abbrev) {
 }
 
 async function fetchSeasonGames(espnId, regStart, abbrev) {
-  const el = await getJSON(`${CORE}/seasons/${ESPN_SEASON}/athletes/${espnId}/eventlog`);
+  const el = await getJSON(`${CORE}/seasons/${ESPN_SEASON}/athletes/${espnId}/eventlog?limit=100`);
   const items = ((el.events && el.events.items) || []).filter((it) => it.played && it.statistics);
   if (items.length === 0) return [];
 
@@ -138,7 +140,7 @@ async function fetchSeasonGames(espnId, regStart, abbrev) {
         getJSON(it.statistics["$ref"]),
         getJSON(it.event["$ref"]),
       ]);
-      const date = ev.date ? ev.date.slice(0, 10) : "";
+      const date = ev.date ? gameDay(ev.date) : "";
       // Regular season only.
       if (regStart && date && date < regStart) return null;
       const comp = (ev.competitions && ev.competitions[0]) || {};
